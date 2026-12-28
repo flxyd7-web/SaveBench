@@ -1,0 +1,31 @@
+name: Test
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  luau:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Luau 0.751
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://github.com/luau-lang/luau/releases/download/0.751/luau-ubuntu.zip -o luau.zip
+          echo '5078ded062b0fbc9a9250974b4bcaa6cd10886c24ca4cefa75ef6ab6bd4af1e9  luau.zip' | sha256sum --check
+          unzip -q luau.zip luau luau-analyze
+          chmod +x luau luau-analyze
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Analyze Luau sources
+        run: luau-analyze .
+      - name: Run regression tests
+        run: luau tests.luau recovery_tests.luau
+      - name: Run examples
+        run: luau examples/*.luau
