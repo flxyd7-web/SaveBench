@@ -2,6 +2,9 @@
 
 # SaveBench
 
+[![Luau tests](https://github.com/flxyd7-web/SaveBench/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/flxyd7-web/SaveBench/actions/workflows/test.yml)
+[![Release](https://img.shields.io/github/v/release/flxyd7-web/SaveBench)](https://github.com/flxyd7-web/SaveBench/releases/latest)
+
 Test Roblox save logic in plain Luau. Run a reward, purchase or migration
 against three write outcomes and inspect the save a new server would load.
 One file, no dependencies, no live player data.
@@ -22,7 +25,7 @@ to compare the bug with a version that records the grant in the same save.
 
 ## Quick start
 
-Download [SaveBench.luau](https://github.com/flxyd7-web/SaveBench/releases/latest/download/SaveBench.luau)
+Download [SaveBench.luau](https://github.com/flxyd7-web/SaveBench/releases/download/v1.0.0/SaveBench.luau)
 and place it beside your test. With the [Luau CLI](https://github.com/luau-lang/luau/releases),
 save the following as `demo.luau` and run `luau demo.luau`.
 
