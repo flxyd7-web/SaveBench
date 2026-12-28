@@ -1,12 +1,5 @@
 local SaveBench = require("../SaveBench")
-
-local function run(grant)
-	local store = SaveBench.new({ items = {}, receipts = {} })
-	if not store.update(grant, "lost_ack") then
-		assert(store.update(grant))
-	end
-	return #store.read().items
-end
+local seed = { items = {}, receipts = {} }
 
 local function unsafe(save)
 	table.insert(save.items, "Compass")
@@ -14,6 +7,7 @@ local function unsafe(save)
 end
 
 local function safe(save)
+	-- Record the receipt in the same save as the item.
 	if not save.receipts.quest42 then
 		unsafe(save)
 		save.receipts.quest42 = true
@@ -21,6 +15,12 @@ local function safe(save)
 	return save
 end
 
-assert(run(unsafe) == 2, "expected to reproduce the duplicate")
-assert(run(safe) == 1, "retry duplicated a reward")
+local broken = SaveBench.retryCases(seed, unsafe)
+assert(#broken.direct.items == 1)
+assert(#broken.afterReject.items == 1)
+assert(#broken.afterLostAck.items == 2, "expected to reproduce the duplicate")
+
+for case, save in pairs(SaveBench.retryCases(seed, safe)) do
+	assert(#save.items == 1 and save.items[1] == "Compass", case)
+end
 print("Reward retry: two compasses without a receipt, one with a receipt")

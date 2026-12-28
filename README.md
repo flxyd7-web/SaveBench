@@ -1,71 +1,72 @@
+<img src="docs/mark.svg" width="72" height="72" alt="">
+
 # SaveBench
 
-A dependency-free Luau test harness for Roblox player saves. Reproduce a
-duplicate reward when a write succeeds but the server never receives the reply.
-All data stays in memory. Use synthetic fixtures.
+Test Roblox save logic in plain Luau. Run a reward, purchase or migration
+against three write outcomes and inspect the save a new server would load.
+One file, no dependencies, no live player data.
 
-## Try it
+[API reference](docs/API.md) · [Examples](examples) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 
-With the [Luau CLI](https://github.com/luau-lang/luau/releases) on your PATH,
-run these commands from the repository root:
+## Can a player claim the same reward twice?
 
-```sh
-luau tests.luau
-luau examples/reward.luau
-luau examples/migration.luau
-```
+A server grants a compass. The write succeeds, but the reply never arrives.
+The next server retries the reward. Run [reward.luau](examples/reward.luau)
+to compare the bug with a version that records the grant in the same save.
 
-The reward example first reproduces a duplicate, then checks that recording the
-quest receipt alongside the item prevents it. The migration example moves gold
-into a wallet and verifies that a failed write and a replay preserve the balance.
+| What happened before the retry? | Always grant | Check the receipt first |
+| --- | ---: | ---: |
+| First attempt succeeded, no retry | 1 compass | 1 compass |
+| Write rejected | 1 compass | 1 compass |
+| Write saved, reply lost | **2 compasses** | 1 compass |
 
-## Roblox Studio
+## Quick start
 
-Paste SaveBench.luau into a ModuleScript named SaveBench. Create a sibling
-server Script, paste either example and replace its first line with
-`local SaveBench = require(script.Parent.SaveBench)`. Run the scene and check
-Output. No API access is needed.
-
-## Write a test
+Download [SaveBench.luau](https://github.com/flxyd7-web/SaveBench/releases/latest/download/SaveBench.luau)
+and place it beside your test. With the [Luau CLI](https://github.com/luau-lang/luau/releases),
+save the following as `demo.luau` and run `luau demo.luau`.
 
 ```luau
 local SaveBench = require("./SaveBench")
-local store = SaveBench.new({ coins = 0 })
+local seed = { coins = 0, receipts = {} }
 
 local function grant(save)
-    save.coins += 5
+    if not save.receipts.quest42 then
+        save.coins += 5
+        save.receipts.quest42 = true
+    end
     return save
 end
 
-assert(not store.update(grant, "lost_ack"))
-assert(store.read().coins == 5) -- retrying blindly would grant another five
+for case, save in pairs(SaveBench.retryCases(seed, grant)) do
+    assert(save.coins == 5, case .. " paid " .. save.coins .. " coins")
+end
+print("All three cases paid exactly five coins")
 ```
 
-Each store holds one save. Use dot calls. Both the initial fixture and every
-read are deep copies. The transform receives a private copy and must return
-a save table. A thrown error or invalid return leaves the stored save unchanged
-and propagates an error to the test.
+Try removing the receipt check and granting five coins unconditionally.
+The assertion will report `afterLostAck paid 10 coins`. For real rewards,
+choose a stable ID for each distinct grant and store it alongside the reward.
 
-| Outcome | Transform runs | Stored value changes to result | Return |
-| --- | --- | --- | --- |
-| `ok` (default) | yes | yes | true |
-| `reject` | yes | no | false |
-| `lost_ack` | yes | yes | false |
+### Roblox Studio
 
-Keep transforms free of external side effects. A rejected write cannot undo
-changes outside the store. Test retries explicitly using the same operation ID.
+1. Create a ModuleScript named `SaveBench` in ServerScriptService and paste in
+   [the module](SaveBench.luau).
+2. Add a sibling Script and paste the quick start or an example.
+3. Replace its first line with `local SaveBench = require(script.Parent.SaveBench)`.
+4. Run the scene and inspect Output. The examples need no API access.
 
-## Scope
+## Choose a test
 
-Use plain acyclic tables with string or numeric keys and finite numbers,
-strings or booleans as leaves. Shared branches become independent copies.
-Overlapping updates are rejected. This is a deterministic model for testing
-save logic. It does not emulate Roblox serialization, networking, concurrency,
-request budgets or persistent storage.
+| Question | Example | API |
+| --- | --- | --- |
+| Can replay duplicate an inventory item? | [Reward](examples/reward.luau) | `retryCases` |
+| Does upgrading a legacy wallet preserve its balance? | [Migration](examples/migration.luau) | `update` |
+| What survives when a server stops? | [Checkpoint](examples/restart.luau) | `restart` |
 
-## Contributing
+SaveBench models a single in-memory record. It does not connect to DataStoreService,
+simulate concurrent servers or persist anything after the test process exits.
+Use synthetic fixtures and side-effect-free transforms. See the [API limits](docs/API.md#limits)
+before applying results to a live game.
 
-Include a minimal synthetic fixture and a regression assertion for each bug.
-Run all three commands above before submitting changes. Never include player data.
-
-MIT licensed. See [LICENSE](LICENSE).
+[MIT license](LICENSE)

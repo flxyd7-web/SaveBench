@@ -2,7 +2,13 @@
 local SaveBench = {}
 
 export type Outcome = "ok" | "reject" | "lost_ack"
-type Save = { [string]: any }
+export type Save = { [string]: any }
+export type Transform = (Save) -> Save
+export type Store = {
+	read: () -> Save,
+	update: (Transform, Outcome?) -> boolean,
+	restart: () -> Store,
+}
 
 -- Copy every branch so even a failed transform cannot mutate stored data.
 local function copy(value: any, path: {[any]: boolean}): any
@@ -31,15 +37,21 @@ local function snapshot(save: Save): Save
 	return copy(save, {})
 end
 
-function SaveBench.new(seed: Save)
-	local stored = snapshot(seed)
+local function open(stored: Save): Store
 	local busy = false
+	local retired = false
+
+	local function ensureActive()
+		assert(not retired, "store retired by restart")
+	end
 
 	local function read(): Save
+		ensureActive()
 		return snapshot(stored)
 	end
 
-	local function update(transform: (Save) -> Save, outcome: Outcome?): boolean
+	local function update(transform: Transform, outcome: Outcome?): boolean
+		ensureActive()
 		assert(not busy, "overlapping updates are unsupported")
 		assert(outcome == nil or outcome == "ok" or outcome == "reject" or outcome == "lost_ack",
 			"unknown outcome")
@@ -51,6 +63,8 @@ function SaveBench.new(seed: Save)
 		if not success then
 			error(candidate, 0)
 		end
+		-- A transform may have yielded while the test restarted the store.
+		ensureActive()
 		if outcome ~= "reject" then
 			stored = candidate
 		end
@@ -58,7 +72,35 @@ function SaveBench.new(seed: Save)
 		return outcome == nil or outcome == "ok"
 	end
 
-	return { read = read, update = update }
+	local function restart(): Store
+		ensureActive()
+		retired = true
+		return open(stored)
+	end
+
+	return { read = read, update = update, restart = restart }
+end
+
+function SaveBench.new(seed: Save): Store
+	return open(snapshot(seed))
+end
+
+function SaveBench.retryCases(seed: Save, transform: Transform)
+	local function run(failure: Outcome?): Save
+		local store = SaveBench.new(seed)
+		if failure then
+			store.update(transform, failure)
+			store = store.restart()
+		end
+		store.update(transform)
+		return store.read()
+	end
+
+	return {
+		direct = run(nil),
+		afterReject = run("reject"),
+		afterLostAck = run("lost_ack"),
+	}
 end
 
 return SaveBench
